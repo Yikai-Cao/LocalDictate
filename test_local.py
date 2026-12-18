@@ -114,6 +114,20 @@ class TestLocal(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.parse_keys(key)
 
+    def test_mixed_script(self):
+        import local_dictate as ld
+        import threading
+        import numpy as np
+        from opencc import OpenCC
+        engine = ld.ASR.__new__(ld.ASR)
+        engine.lock = threading.Lock()
+        engine.converter = OpenCC('tw2sp')
+        engine.language = None
+        engine.session = Mock()
+        engine.session.transcribe.return_value.text = '怎么測試這個軟體？什麼時候？幺零幺'
+        self.assertEqual(engine.transcribe(np.zeros(512, dtype=np.float32)),
+                         '怎么测试这个软件？什么时候？幺零幺')
+
     def test_preference_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(p,'CONFIG',Path(tmp)/'test.json'):
             self.assertEqual(p.read(),p.DEFAULTS)

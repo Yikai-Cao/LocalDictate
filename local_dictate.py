@@ -104,7 +104,9 @@ class ASR:
             )
         text = (r.text or "").strip()
         if self.converter:
-            text = self.converter.convert(text)
+            # tw2sp treats a standalone simplified 么 as 幺. The ASR can
+            # emit both scripts in a single phrase, including 怎么 and 怎麼.
+            text = self.converter.convert(text.replace("么", "麼"))
         # "讨论一下 Typeless 的" -> "讨论一下Typeless的" (no space between CJK and Latin/digits)
         text = re.sub(r"(?<=[一-鿿　-〿＀-￯]) +(?=[A-Za-z0-9])", "", text)
         text = re.sub(r"(?<=[A-Za-z0-9.%]) +(?=[一-鿿　-〿＀-￯])", "", text)
