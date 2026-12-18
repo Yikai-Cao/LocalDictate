@@ -1,0 +1,5 @@
+mlx-qwen3-asr==0.4.4
+mlx==0.32.4
+sounddevice==0.5.6
+pynput==1.8.2
+huggingface_hub>=1,<3

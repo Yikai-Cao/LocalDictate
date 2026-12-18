@@ -1,0 +1,16 @@
+.venv*/
+support/
+__pycache__/
+*.py[cod]
+*.safetensors
+*.npy
+*.wav
+*.aiff
+*.log
+.DS_Store
+.running
+settings.json*
+vocab.txt
+model_path.txt*
+models/
+backup*/

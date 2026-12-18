@@ -1,0 +1,66 @@
+# LocalDictate
+
+在 Apple Silicon Mac 上按住右 Option 说话，松开后把文字输入当前窗口。轻点一下进入免提模式，再点一下结束。使用本机 Qwen3-ASR，支持中文、英文和中英混说。
+
+| 收到背景声 | 检测到人声 |
+| --- | --- |
+| ![低灰色波形](docs/noise.png) | ![绿色人声波形](docs/voice.png) |
+
+录音浮窗出现在鼠标所在屏幕下方。灰色短条表示麦克风收到声音，绿色波形表示检测到人声。持续约 1.2 秒没有信号时会显示提示。Silero VAD 只调节显示，不裁剪音频，也不能区分说话人。附近的谈话、视频中的人声也会触发绿色波形。
+
+## 安装
+
+需要 Apple Silicon Mac、终端和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。如果已安装 Homebrew，可用 `brew install uv`。首次安装需要联网获取 Python 3.13、依赖和模型。
+
+```bash
+git clone https://github.com/Yikai-Cao/LocalDictate.git
+cd LocalDictate
+bash setup.sh
+bash start.sh
+```
+
+也可下载 ZIP，解压后在项目目录运行最后两条命令。首次启动时，在「系统设置 → 隐私与安全性」中为实际运行脚本的终端开启麦克风、输入监控和辅助功能。按系统提示重新启动终端。以后双击「启动.command」即可，保持终端窗口打开。按 Control+C 退出。
+
+只想复用本地 Qwen3-ASR 权重时，首次安装请用 `bash setup.sh --model-dir "/模型目录"` 代替默认安装。所选目录须有配置、分词器和完整的 safetensors 权重，普通 Qwen 聊天模型不适用。安装脚本会加载模型自检。
+
+## 模型
+
+| 命令 | 用途 |
+| --- | --- |
+| `bash setup.sh` | 复用已记录的路径。首次安装按内存选择模型，16 GB 及以上选择 1.7B |
+| `bash setup.sh --small` | 安装 [Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) |
+| `bash setup.sh --large` | 安装 [Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) |
+| `bash setup.sh --mixed` | 另装 [Maxkuo 中英混说 MLX 8-bit](https://huggingface.co/Maxkuo/Qwen3-ASR-1.7B-zh-TW-mlx-q8)，保留已有默认模型 |
+
+混说版针对台湾普通话及中英混说微调，约 2.17 GB。在默认混说目录下加载时，使用 OpenCC 的 tw2sp 规则转为简体和部分大陆常用词。口音、术语和录音条件都会影响准确率，建议用同一段音频比较。两个模型依次加载，无需同时常驻。
+
+```bash
+bash start.sh --model default --file sample.wav
+bash start.sh --model mixed --file sample.wav
+```
+
+双击「设置.command」切换模型，保存后退出并重新启动听写。只安装了混说版时，默认模型也指向混说版。常用人名和术语可写入本地 `vocab.txt`，一行一个，下次听写生效。
+
+## 自定义按键
+
+双击「设置.command」。按键和等待时间保存在本机 `settings.json`，空闲时自动重读。正在运行的命令行参数优先。
+
+- **录音键**可选右 Option、右 Control、右 Command、右 Shift 或 F1 至 F20。若功能键被系统占用，请换一个空闲键。录音键本身仍会传给前台程序。
+- **本机粘贴**和 **UU 远程粘贴**可各自选择或输入组合键。默认都为 `cmd+v`。可用 `ctrl+v`、`ctrl+shift+v`、`cmd+shift+v`、`shift+insert` 或 `copy`（仅复制）。自定义组合使用 cmd、ctrl、alt、shift 加一个 A–Z 字母或 insert，按美式键盘物理键位发送。请只设置目标程序实际的粘贴键。
+- **UU 等待**默认 0.85 秒，范围 0 到 10 秒。先确认本机复制的文字能手动贴到远端，将对应组合填入 UU 远程粘贴。程序根据 UU 客户端的应用标识选择配置，远端系统和 UU 的键位映射需由用户确认。同步较慢时可调到 1.5 秒。看到已发送提示后，如果文字尚未出现，可点一次「再贴一次」。本机无法确认远端是否收到，重复点击可能重复输入。
+
+```bash
+bash start.sh --key f13 --local-key cmd+v --uu-key ctrl+v --uu-delay 1.2
+```
+
+## 剪贴板与隐私
+
+每次成功听写都会用最新文本覆盖系统剪贴板。没有输入框、识别到窗口切换或粘贴未成功时，点进输入框再手动粘贴即可。遇到无法判断焦点的应用，可能仍会尝试粘贴，可将对应选项改为 `copy`。等待期间另行复制内容会取消自动粘贴，浮窗允许重新复制这次听写。
+
+音频在本机处理，录音最长 5 分钟。常规听写不保存录音或历史文本。`--no-paste` 只在终端打印识别结果，`--file` 用于单文件转写。系统通用剪贴板、剪贴板管理器和远程软件可能同步或保留剪贴板内容，处理敏感内容前请检查相关设置。
+
+## 开发与测试
+
+运行 `.venv/bin/python -I test_local.py` 验证焦点切换、剪贴板保留、快捷键和设置。测试替换了系统剪贴板和按键发送函数。实机测试还应覆盖系统权限、物理按键和实际远控会话。
+
+依赖包括 [mlx-qwen3-asr](https://pypi.org/project/mlx-qwen3-asr/)、[Silero VAD](https://github.com/snakers4/silero-vad)、[ONNX Runtime](https://onnxruntime.ai/) 和 [OpenCC Python](https://pypi.org/project/opencc-python-reimplemented/)。仓库不包含模型权重、语音样本、个人词表或本地配置。模型与依赖各自的许可见对应项目。
