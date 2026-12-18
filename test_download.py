@@ -34,6 +34,7 @@ class ModelTest(unittest.TestCase):
         with patch('model_download.subprocess.Popen') as curl:
             def start(args, **kwargs):
                 self.assertIn('-C', args)
+                self.assertGreaterEqual(int(args[args.index('--max-filesize') + 1]), 1024 * 1024)
                 with self.part.open('ab') as f:
                     f.write(self.data[2:])
                 return curl.return_value

@@ -32,9 +32,10 @@ class Download(threading.Thread):
         if part.exists() and part.stat().st_size >= size:
             part.unlink()
         for attempt in range(5):
+            # curl also checks the HTTP redirect body, which can exceed a tiny config.
             args = ['/usr/bin/curl', '-q', '-fsSL', '--proto', '=https',
                     '--connect-timeout', '15', '-Y', '1024', '-y', '45',
-                    '--max-filesize', str(size), '-o', str(part)]
+                    '--max-filesize', str(max(size, 1024 * 1024)), '-o', str(part)]
             if part.exists() and part.stat().st_size:
                 args.extend(['-C', '-'])
             with subprocess.Popen(args + [URL + name], stderr=subprocess.DEVNULL) as proc:
