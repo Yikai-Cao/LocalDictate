@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import AppKit as A
 import ApplicationServices as AX
 import Quartz as Q
-from preferences import LETTERS, PASTE, parse_keys
+from preferences import LETTERS, parse_keys
 
 UU = 'com.netease.uuremote'
 TEXT = A.NSPasteboardTypeString
@@ -113,28 +113,67 @@ class Delivery:
         self.pending = None
         self.local = 'cmd+v'
 
-    def copy(self, text):
-        write_text(self.board,text)
-        self.meter.show('done','已复制，可手动粘贴',2)
+        self.manual = True
+        self.latest = None
+        self.meter.install_menu(self.recopy, self.forget)
 
-    def offer(self,text,message):
-        self.meter.show('warn',message,10,lambda: self.copy(text),'复制文字')
+    def forget(self):
+        self.latest = self.pending = None
+        self.meter.has_result(False)
+        if self.meter.view.mode not in ('record', 'busy'):
+            self.meter.hide()
+        elif self.meter.view.mode == 'busy':
+            self.meter.show('done','已清除听写缓存',1.5)
 
-    def begin(self, text, target, key=None):
-        # Keep the newest dictation, including when no field received paste.
-        count = write_text(self.board,text)
-        if target is None or focused()!=target:
-            self.meter.show('done','窗口已切换，已复制',3)
+    def recopy(self):
+        if self.latest is None:
             return
-        remote = target.remote
-        chord = parse_keys(key or (self.key if remote else self.local))
-        if chord=='copy' or (not remote and editable(target) is False):
-            self.meter.show('done','已复制，可手动粘贴',3)
+        text, target, key, _ = self.latest
+        self.pending = None
+        count = write_text(self.board, text)
+        self.latest = (text, target, key, count)
+        if self.meter.view.mode == 'record':
+            return
+        if target and target.remote and key != 'copy':
+            self.remote_controls('已重新复制')
+        else:
+            self.meter.show('done','已重新复制',2.5,self.recopy,'重新复制')
+
+    def remote_controls(self, message):
+        self.meter.show('done',message,15,self.recopy,'重新复制',
+                        paste=self.paste_now)
+
+    def paste_now(self):
+        if self.latest is None:
+            return
+        text,target,key,count = self.latest
+        if target is None or not target.remote or key == 'copy':
+            return
+        self.pending = None
+        # Never rewrite the clipboard immediately before pasting. UU may
+        # otherwise restart synchronization and deliver an older value.
+        self.send_if_current(target,text,count,key)
+
+    def begin(self, text, target):
+        self.pending = None
+        remote = bool(target and target.remote)
+        key = parse_keys(self.key if remote else self.local)
+        count = write_text(self.board,text)
+        self.latest = (text,target,key,count)
+        self.meter.has_result(True)
+        if target is None or focused()!=target:
+            self.meter.show('done','切换窗口，已复制',6,self.recopy,'重新复制')
+            return
+        if key=='copy' or (not remote and editable(target) is False):
+            self.meter.show('done','本机已复制',6,self.recopy,'重新复制')
+            return
+        if remote and self.manual:
+            self.remote_controls('本机已复制')
             return
         wait = self.delay if remote else .065
         if remote:
-            self.meter.show('busy','正在同步剪贴板')
-        self.pending = (time.monotonic()+wait,target,text,count,chord)
+            self.meter.show('busy','等待自动粘贴')
+        self.pending = (time.monotonic()+wait,target,text,count,key)
 
     def tick(self):
         if not self.pending:
@@ -144,19 +183,19 @@ class Delivery:
         if t < due or (t < due+1.5 and held()):
             return
         self.pending = None
+        self.send_if_current(target,text,count,key)
+
+    def send_if_current(self,target,text,count,key):
         if (self.board.changeCount()!=count and not
                 (target.remote and self.board.stringForType_(TEXT)==text)):
-            self.offer(text,'剪贴板已更新')
+            self.meter.show('warn','剪贴板已变更',10,self.recopy,'重新复制')
             return
         if (focused()!=target or held() or
                 (not target.remote and editable(target) is False)):
-            self.meter.show('warn','已复制，未自动粘贴',4)
+            self.meter.show('warn','未发送粘贴键',6,self.recopy,'重新复制')
             return
         shortcut(key)
         if target.remote:
-            hint = 'UU · 已发 '+PASTE.get(key,key.upper())
-            if len(hint)>14:
-                hint='UU · 已发粘贴键'
-            self.meter.show('done',hint,6,lambda: self.begin(text,target,key),'再贴一次')
+            self.remote_controls('已发粘贴键')
         else:
-            self.meter.show('done','已复制到剪贴板',1.2)
+            self.meter.show('done','本机已复制',2.5,self.recopy,'重新复制')

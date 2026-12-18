@@ -81,7 +81,61 @@ class TestLocal(unittest.TestCase):
         self.send.assert_not_called()
         self.assertEqual(self.board.value,'another')
 
+    def test_manual_remote_does_not_schedule(self):
+        self.focus.return_value = self.uu
+        self.job.begin('a',self.uu)
+        saved_count = self.board.serial
+        self.tick(500)
+        self.send.assert_not_called()
+        self.assertIsNone(self.job.pending)
+        self.job.paste_now()
+        self.send.assert_called_once_with('ctrl+v')
+        self.assertEqual(self.board.serial,saved_count)
+
+    def test_recover_last_without_auto_pasting(self):
+        self.focus.return_value = self.uu
+        self.job.begin('first',self.uu)
+        self.job.begin('second',self.uu)
+        d.write_text(self.board,'third')
+        self.job.paste_now()
+        self.send.assert_not_called()
+        self.assertEqual(self.board.value,'third')
+        self.job.recopy()
+        self.assertEqual(self.board.value,'second')
+        self.send.assert_not_called()
+        self.job.paste_now()
+        self.send.assert_called_once_with('ctrl+v')
+
+    def test_manual_window_change(self):
+        self.focus.return_value = self.uu
+        self.job.begin('remote',self.uu)
+        self.focus.return_value = self.local
+        self.job.paste_now()
+        self.send.assert_not_called()
+        self.assertEqual(self.board.value,'remote')
+
+    def test_forget(self):
+        self.focus.return_value = self.uu
+        self.job.begin('one',self.uu)
+        self.job.forget()
+        self.assertIsNone(self.job.latest)
+        d.write_text(self.board,'another')
+        self.job.recopy()
+        self.job.paste_now()
+        self.assertEqual(self.board.value,'another')
+        self.send.assert_not_called()
+
+    def test_uu_copy(self):
+        self.focus.return_value=self.uu
+        self.job.key='copy'
+        self.job.begin('one',self.uu)
+        self.job.recopy()
+        self.job.paste_now()
+        self.tick(10)
+        self.send.assert_not_called()
+
     def test_remote(self):
+        self.job.manual = False
         self.focus.return_value=self.uu
         self.job.begin('hello',self.uu)
         self.tick(.5)
@@ -137,6 +191,40 @@ class TestLocal(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.save(dict(delay=float('nan')))
             self.assertEqual(p.read()['delay'],1.5)
+
+
+class TestMeter(unittest.TestCase):
+    def setUp(self):
+        import local_dictate
+        import numpy as np
+        from voice import VoiceMeter
+        self.np = np
+        self.meter = VoiceMeter()
+        self.meter._probability = lambda frame: 0.
+
+    def test_audio_without_voice_confirmation(self):
+        frame = self.np.ones(512, dtype='f')
+        for _ in range(16):
+            self.meter.update(frame*.002)
+        self.assertGreater(self.meter.update(frame*.1), .45)
+        self.assertFalse(self.meter.speaking)
+
+    def test_background_and_reset(self):
+        frame = self.np.ones(512, dtype='f')*.12
+        for _ in range(64):
+            self.assertLess(self.meter.update(frame), .15)
+        self.meter.reset()
+        self.assertEqual(self.meter.update(frame*0), 0.)
+
+    def test_nonstandard_buffer_sizes(self):
+        x = self.np.random.default_rng(2).normal(0,.05,512*10).astype('f')
+        self.meter._probability = lambda frame: .95
+        for start in range(0,len(x),320):
+            self.meter.update(x[start:start+320])
+        self.assertEqual(len(self.meter.pending),0)
+        self.assertEqual(len(self.meter.recent),10)
+        self.assertTrue(self.meter.speaking)
+        self.assertGreater(self.meter.height,.65)
 
 
 if __name__=='__main__':

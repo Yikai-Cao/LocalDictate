@@ -153,6 +153,7 @@ class Dictation:
         self.delivery.local = prefs.parse_keys(cfg['local'])
         self.delivery.key = prefs.parse_keys(cfg['uu'])
         self.delivery.delay = cfg['delay']
+        self.delivery.manual = (cfg['remote_mode']=='manual' and self.overrides['delay'] is None)
         self.settings_stamp = stamp
 
     def _on_audio(self, indata, frames, t, status):
@@ -273,14 +274,12 @@ class Dictation:
             while self.next_chunk < len(self.chunks):
                 frame = self.chunks[self.next_chunk]
                 self.next_chunk += 1
-                if len(frame)==512:
-                    self.voice.update(frame)
+                self.meter.observe(self.voice.update(frame), self.voice.speaking)
         elif not (self.key_down or self.delivery.pending or self.waiting or self.results):
             if time.monotonic()-self.last_settings_check > .4:
                 self.load_settings()
         live = time.monotonic()-self.last_sample < .16
-        self.meter.tick(self.started, self.voice.height if live else 0,
-                        live and self.level > 1e-4)
+        self.meter.tick(self.started, live and self.level > 1e-4)
         self.meter.pump(.016 if self.meter.view.mode!='idle' else .06)
 
     def run(self, lock):
