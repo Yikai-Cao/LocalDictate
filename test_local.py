@@ -36,6 +36,7 @@ class TestLocal(unittest.TestCase):
         self.uu = d.Target(11,d.UU,101)
         self.board = Board()
         self.job = d.Delivery(Mock(),'ctrl+v',.85,self.board)
+        self.job.manual = True
         self.focus = self.enterContext(patch.object(d,'focused',return_value=self.local))
         self.edit = self.enterContext(patch.object(d,'editable',return_value=True))
         self.send = self.enterContext(patch.object(d,'shortcut'))
@@ -99,9 +100,8 @@ class TestLocal(unittest.TestCase):
         d.write_text(self.board,'third')
         self.job.paste_now()
         self.send.assert_not_called()
-        self.assertEqual(self.board.value,'third')
-        self.job.recopy()
         self.assertEqual(self.board.value,'second')
+        self.assertEqual(self.job.meter.show.call_args.args[1],'已恢复，请再点')
         self.send.assert_not_called()
         self.job.paste_now()
         self.send.assert_called_once_with('ctrl+v')
@@ -133,6 +133,79 @@ class TestLocal(unittest.TestCase):
         self.job.paste_now()
         self.tick(10)
         self.send.assert_not_called()
+
+    def test_single_remote_button(self):
+        self.focus.return_value = self.uu
+        self.job.begin('one',self.uu)
+        serial = self.board.serial
+        for expected in ['发送','重新发送']:
+            args = self.job.meter.show.call_args.args
+            self.assertEqual(args[4],expected)
+            args[3]()
+        self.assertEqual(self.send.call_count,1)
+        self.assertGreater(self.board.serial,serial)
+        self.tick()
+        self.assertEqual(self.send.call_count,2)
+        self.job.begin('two',self.uu)
+        self.assertEqual(self.job.meter.show.call_args.args[4],'发送')
+
+    def test_retry_after_window_switch(self):
+        self.focus.return_value = self.uu
+        self.job.begin('remote',self.uu)
+        self.job.paste_now()
+        self.focus.return_value = self.local
+        d.write_text(self.board,'other')
+        self.job.paste_now()
+        self.assertEqual(self.board.value,'other')
+        self.assertEqual(self.send.call_count,1)
+        self.focus.return_value = self.uu
+        self.job.paste_now()
+        self.assertEqual(self.board.value,'remote')
+        self.assertEqual(self.send.call_count,1)
+        self.tick()
+        self.assertEqual(self.send.call_count,2)
+
+    def test_auto_retry_republishes_before_pasting(self):
+        self.job.manual = False
+        self.focus.return_value = self.uu
+        self.job.begin('本次 Test',self.uu)
+        self.tick(.86)
+        self.send.assert_called_once_with('ctrl+v')
+        serial = self.board.serial
+        callback = self.job.meter.show.call_args.args[3]
+        callback()
+        self.assertGreater(self.board.serial,serial)
+        self.assertEqual(self.board.value,'本次 Test')
+        refreshed = self.board.serial
+        self.tick(1.25)
+        callback()
+        self.assertEqual(self.board.serial,refreshed)
+        self.tick(1.7)
+        self.assertEqual(self.send.call_count,1)
+        self.tick(1.72)
+        self.tick(20)
+        self.assertEqual(self.send.call_count,2)
+        self.assertEqual(self.job.meter.show.call_args.args[4],'重新发送')
+
+    def test_retry_aborts_on_new_clipboard(self):
+        self.focus.return_value = self.uu
+        self.job.begin('one',self.uu)
+        self.job.paste_now()
+        self.job.paste_now()
+        d.write_text(self.board,'another')
+        self.tick()
+        self.assertEqual(self.send.call_count,1)
+        self.assertEqual(self.board.value,'another')
+
+    def test_retry_aborts_on_focus_change(self):
+        self.focus.return_value = self.uu
+        self.job.begin('one',self.uu)
+        self.job.paste_now()
+        self.job.paste_now()
+        self.focus.return_value = self.local
+        self.tick()
+        self.assertEqual(self.send.call_count,1)
+        self.assertIsNone(self.job.pending)
 
     def test_remote(self):
         self.job.manual = False

@@ -42,14 +42,10 @@ class DictateView(A.NSView):
 
     def mouseDown_(self, event):
         point = event.locationInWindow()
-        if not 8 <= point.y <= 38:
-            return
-        if self.paste and 174 <= point.x <= 232:
-            self.paste()
-        elif self.action:
-            left = 96 if self.paste else 154
-            if left <= point.x <= left + (72 if self.paste else 78):
-                self.action()
+        # A double click must not paste the same dictation twice.
+        if (self.action and event.clickCount() == 1 and
+                8 <= point.y <= 38 and 154 <= point.x <= 232):
+            self.action()
 
     def drawRect_(self, rect):
         if getattr(self, 'mode', 'idle') == 'idle':
@@ -73,18 +69,12 @@ class DictateView(A.NSView):
             color = gold if self.mode=='warn' else mint
             size = 8 if self.mode!='busy' else 8+3*math.sin(now()*8)
             pill(20-size/2,23-size/2,size,size,size/2,color)
-            if self.paste:
-                label(self.message,29,white,12)
-            else:
-                label(self.message,34,white)
-            if self.paste:
-                pill(96,8,72,30,15,rgb(56,68,76))
-                label('重新复制',108,white,12)
-                pill(174,8,58,30,15,mint)
-                label('粘贴',190,rgb(21,39,38),13)
-            elif self.action:
-                pill(154,8,78,30,15,rgb(56,68,76))
-                label(self.action_title,169,mint,12)
+            label(self.message,34,white)
+            if self.action:
+                primary = self.action_title in ('发送','重新发送')
+                pill(154,8,78,30,15,mint if primary else rgb(56,68,76))
+                label(self.action_title,193-6*len(self.action_title),
+                      rgb(21,39,38) if primary else mint,12)
 
 
 class LastDictationMenu(A.NSObject):
@@ -114,7 +104,6 @@ class Meter:
                                  A.NSWindowCollectionBehaviorIgnoresCycle)
         self.view = v = DictateView.alloc().initWithFrame_(((0,0),(W,H)))
         v.mode, v.action, v.message, v.action_title = 'idle', None, '', ''
-        v.paste = None
         p.setContentView_(v)
         self.until = 0
 
@@ -136,10 +125,9 @@ class Meter:
         for item in self.menu.itemArray():
             item.setEnabled_(available)
 
-    def show(self, mode, message='', duration=0, action=None, title='重新复制', paste=None):
+    def show(self, mode, message='', duration=0, action=None, title='重新复制'):
         v = self.view
         v.mode, v.message, v.action, v.action_title = mode, message, action, title
-        v.paste = paste
         self.until = now()+duration if duration else 0
         self.panel.setIgnoresMouseEvents_(action is None)
         if mode=='record':
@@ -159,7 +147,6 @@ class Meter:
 
     def hide(self):
         self.panel.orderOut_(None)
-        self.view.paste = None
         self.view.mode, self.view.action, self.until = 'idle', None, 0
 
     def observe(self, height, speaking):

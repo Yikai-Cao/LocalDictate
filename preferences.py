@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CONFIG = ROOT / 'settings.json'
 MIXED = ROOT / 'models' / 'Qwen3-ASR-1.7B-zh-TW-mlx-q8'
-DEFAULTS = dict(key='alt_r', local='cmd+v', uu='cmd+v', delay=.85, model='default', remote_mode='manual')
+DEFAULTS = dict(key='alt_r', local='cmd+v', uu='cmd+v', delay=.85, model='default', remote_mode='auto')
 KEYS = {'alt_r':'右 Option', 'ctrl_r':'右 Control','cmd_r':'右 Command',
         'shift_r':'右 Shift', **{f'f{i}':f'F{i}' for i in range(1,21)}}
 PASTE = {'cmd+v':'⌘ V', 'ctrl+v':'⌃ V', 'ctrl+shift+v':'⌃ ⇧ V',
@@ -73,7 +73,7 @@ def dialog():
     alert.setInformativeText_('快捷键保存后在下次录音时生效。切换模型需退出听写后重新启动。')
     view = A.NSView.alloc().initWithFrame_(((0,0),(388,284)))
     fields = {}
-    modes = {'manual':'点击粘贴（推荐）', 'auto':'等待后自动粘贴'}
+    modes = {'auto':'等待后自动粘贴', 'manual':'点击粘贴'}
     models = {'default':'安装时选择的模型','mixed':'中英混说版 · 简体输出'}
     for name, title, y, items in [
         ('key','录音键',253,KEYS), ('local','本机粘贴',214,PASTE),
