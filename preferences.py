@@ -62,15 +62,16 @@ def save(cfg):
     tmp.replace(CONFIG)
 
 
-def dialog():
+def dialog(desktop=False):
     import AppKit as A
     app = A.NSApplication.sharedApplication()
     app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
-    app.finishLaunching()
+    if not desktop:
+        app.finishLaunching()
     cfg = read()
     alert = A.NSAlert.alloc().init()
     alert.setMessageText_('LocalDictate 设置')
-    alert.setInformativeText_('快捷键保存后在下次录音时生效。切换模型需退出听写后重新启动。')
+    alert.setInformativeText_('快捷键保存后在下次录音时生效。' + ('' if desktop else '切换模型需退出听写后重新启动。'))
     view = A.NSView.alloc().initWithFrame_(((0,0),(388,284)))
     fields = {}
     modes = {'auto':'等待后自动粘贴', 'manual':'点击粘贴'}
@@ -80,6 +81,8 @@ def dialog():
         ('remote_mode','UU 粘贴方式',175,modes),
         ('uu','UU 粘贴键',134,PASTE), ('delay','自动等待（秒）',93,None),
         ('model','听写模型',52,models)]:
+        if desktop and name == "model":
+            continue
         label = A.NSTextField.labelWithString_(title)
         label.setFrame_(((0,y+2),(120,22)))
         view.addSubview_(label)
@@ -109,7 +112,7 @@ def dialog():
         try:
             save(dict(key=list(KEYS)[fields['key'].indexOfSelectedItem()],
                       remote_mode=list(modes)[fields['remote_mode'].indexOfSelectedItem()],
-                      model=list(models)[fields['model'].indexOfSelectedItem()],
+                      model=cfg['model'] if desktop else list(models)[fields['model'].indexOfSelectedItem()],
                       **{k:str(fields[k].stringValue()) for k in ('local','uu','delay')}))
             return
         except ValueError as exc:

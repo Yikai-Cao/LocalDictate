@@ -8,7 +8,18 @@
 
 录音浮窗出现在鼠标所在屏幕下方。灰色波形随麦克风输入变化，稳定的背景声保持低位。检测到人声时波形变绿。即使人声判断偶尔漏掉音节，灰色波形也会显示音量变化。持续约 1.2 秒没有信号时会显示提示。Silero VAD 只调节显示，不裁剪音频，也不能区分说话人。附近的谈话、视频中的人声也会触发绿色波形。
 
-## 安装
+## Mac 安装包
+
+[下载 GitHub Releases 中的 DMG](https://github.com/Yikai-Cao/LocalDictate/releases/latest) · Apple 芯片 · macOS 15 及以上
+
+1. 双击打开 DMG，将 LocalDictate 拖入「应用程序」，从那里启动。已有脚本版请先退出，避免两个程序同时响应按键。
+2. 下载约 2.17 GB 的中英混说版，或选择已有的 Qwen3-ASR 模型目录。下载需要访问 Hugging Face，支持续传和 SHA-256 校验。
+3. 按提示为 **LocalDictate** 开启麦克风、输入监控和辅助功能。必要时退出后重新打开。按住右 Option 说话，松开自动粘贴。
+4. 在菜单栏「听写」里设置快捷键和粘贴方式、编辑词表或切换模型。应用版的设置、词表和下载默认保存在 `~/Library/Application Support/LocalDictate/`，与脚本版相互独立。
+
+当前发行包采用临时签名，未使用 Developer ID 签名，未经 Apple 公证。macOS 可能阻止启动。请核对来源和发布页的 SHA-256，仅在确认可信时参考 [Apple 说明](https://support.apple.com/zh-cn/102445) 操作。
+
+## 从源码安装
 
 需要 Apple Silicon Mac、终端和 [uv](https://docs.astral.sh/uv/getting-started/installation/)。如果已安装 Homebrew，可用 `brew install uv`。首次安装需要联网获取 Python 3.13、依赖和模型。
 
@@ -70,3 +81,17 @@ bash start.sh --key f13 --local-key cmd+v --uu-key ctrl+v --uu-delay 1.2
 运行 `.venv/bin/python -I test_local.py` 验证焦点切换、剪贴板保留、快捷键和设置。测试替换了系统剪贴板和按键发送函数。实机测试还应覆盖系统权限、物理按键和实际远控会话。
 
 依赖包括 [mlx-qwen3-asr](https://pypi.org/project/mlx-qwen3-asr/)、[Silero VAD](https://github.com/snakers4/silero-vad)、[ONNX Runtime](https://onnxruntime.ai/) 和 [OpenCC Python](https://pypi.org/project/opencc-python-reimplemented/)。仓库不包含模型权重、语音样本、个人词表或本地配置。模型与依赖各自的许可见对应项目。
+
+### 构建 DMG
+
+在 Apple 芯片 Mac 上安装 Xcode 命令行工具和 uv，运行下列命令。构建使用独立的 Python 和支持 macOS 15 的 MLX 轮子，检查应用签名、二进制依赖、模型与个人文件误打包等情况。
+
+```bash
+export UV_PYTHON_INSTALL_DIR="$PWD/.build/python"
+uv venv --managed-python --python 3.13.18 .build/portable
+uv pip install --python .build/portable/bin/python --no-deps -r packaging/requirements.txt -r packaging/mlx-pins.txt
+bash packaging/build.sh
+bash packaging/dmg.sh
+```
+
+开发者可用 `dist/LocalDictate.app/Contents/MacOS/LocalDictate --self-test "/混说版目录" "/测试录音.wav"` 验证离线识别。录音格式为 16 kHz 单声道 16 位 PCM，需含人声。自检不监听键盘或录制麦克风。

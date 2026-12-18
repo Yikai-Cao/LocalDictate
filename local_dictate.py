@@ -218,11 +218,11 @@ class Dictation:
             self.events.put(('error',(target,None)))
 
     def on_press(self, key):
-        if key == self.hotkey:
+        if key == self.hotkey and not getattr(self, 'paused', False):
             self.events.put(('down',time.monotonic()))
 
     def on_release(self, key):
-        if key == self.hotkey:
+        if key == self.hotkey and not getattr(self, 'paused', False):
             self.events.put(('up',time.monotonic()))
 
     def handle(self,event,data):

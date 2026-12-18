@@ -1,0 +1,15 @@
+LocalDictate 1.0.0
+Apple 芯片 Mac · macOS 15 或更新版本
+
+1. 把 LocalDictate 拖到 Applications（应用程序），再从「应用程序」打开。
+2. 选择下载中英混说版（约 2.17 GB，来自 Hugging Face），或选择已有的 Qwen3-ASR 文件夹。
+3. 在「系统设置 → 隐私与安全性」中为 LocalDictate 开启麦克风、输入监控和辅助功能。按系统提示退出并重新打开。
+4. 点进输入框，按住右 Option 说话，松开后自动粘贴。轻点一下进入免提，再点一下结束。
+5. 在菜单栏「听写」中调整快捷键、粘贴方式、词表和模型。UU 远程若漏贴，确认光标位置后点「重新发送」，避免重复输入。
+
+应用采用本机临时签名，未经 Apple 公证。macOS 可能阻止启动。仅在你确认来源和文件可信时，参考 Apple 的说明处理。
+https://support.apple.com/zh-cn/102445
+
+音频在本机处理。听写结果会覆盖系统剪贴板，系统和第三方工具可能同步剪贴板。
+模型、设置和词表默认保存在 ~/Library/Application Support/LocalDictate/。
+https://github.com/Yikai-Cao/LocalDictate

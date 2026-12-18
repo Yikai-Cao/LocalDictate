@@ -3,6 +3,7 @@ import math
 import time
 from collections import deque
 
+import sys
 import AppKit as A
 import objc
 
@@ -89,7 +90,8 @@ class Meter:
     def __init__(self):
         self.app = A.NSApplication.sharedApplication()
         self.app.setActivationPolicy_(A.NSApplicationActivationPolicyAccessory)
-        self.app.finishLaunching()
+        if not getattr(sys, "frozen", False):
+            self.app.finishLaunching()
         self.panel = p = DictatePanel.alloc().initWithContentRect_styleMask_backing_defer_(
             ((0,0),(W,H)), A.NSWindowStyleMaskNonactivatingPanel,
             A.NSBackingStoreBuffered, False)
@@ -122,7 +124,7 @@ class Meter:
         self.status.setMenu_(self.menu)
 
     def has_result(self, available):
-        for item in self.menu.itemArray():
+        for item in list(self.menu.itemArray())[:2]:
             item.setEnabled_(available)
 
     def show(self, mode, message='', duration=0, action=None, title='重新复制'):
