@@ -1,0 +1,49 @@
+name: Build Mac DMG
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: mac-release
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated arm64 toolchain
+        run: |
+          test "$(uname -m)" = arm64
+          python3 -m venv .build/tools
+          .build/tools/bin/python -m pip install uv==0.13.17
+          export UV_PYTHON_INSTALL_DIR="$PWD/.build/python"
+          .build/tools/bin/uv venv --managed-python --python 3.13.18 .build/portable
+          .build/tools/bin/uv pip install --python .build/portable/bin/python --no-deps -r packaging/requirements.txt -r packaging/mlx-pins.txt
+      - name: Run offline tests and build
+        run: |
+          ln -s "$PWD/.build/portable/lib/python3.13/site-packages" support
+          .build/portable/bin/python -m unittest test_local test_download
+          unlink support
+          bash packaging/build.sh
+          bash packaging/dmg.sh
+      - name: Verify the read-only image
+        run: |
+          mount="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          codesign --verify --deep --strict "$mount/LocalDictate.app"
+          test -x "$mount/LocalDictate.app/Contents/MacOS/LocalDictate"
+          test -L "$mount/Applications"
+          cd dist
+          shasum -a 256 -c *.dmg.sha256
+      - name: Upload to existing draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view v1.0.0 --json isDraft -q .isDraft)" = true
+          cd dist
+          mv LocalDictate-1.0.0-arm64.dmg LocalDictate-1.0.0-macOS-arm64.dmg
+          shasum -a 256 LocalDictate-1.0.0-macOS-arm64.dmg | tee LocalDictate-1.0.0-macOS-arm64.dmg.sha256
+          gh release upload v1.0.0 LocalDictate-1.0.0-macOS-arm64.dmg{,.sha256} --clobber
