@@ -3,7 +3,7 @@ from pathlib import Path
 import struct
 from macholib.MachO import MachO
 
-root = Path('dist/LocalDictate.app').resolve()
+root = Path('dist/HandsFree Scribe.app').resolve()
 versions = []
 for p in root.rglob('*'):
     assert p.resolve(strict=True).is_relative_to(root), p

@@ -26,7 +26,7 @@ class Download(threading.Thread):
         self.cancel = threading.Event()
         self.error = None
         self.done = 0
-        self.label = '准备下载'
+        self.label = 'Preparing download…'
 
     def transfer(self, name, part, size, offset):
         if part.exists() and part.stat().st_size >= size:
@@ -51,12 +51,12 @@ class Download(threading.Thread):
                 part.unlink(missing_ok=True)
                 continue
             if attempt < 4 and proc.returncode in (5, 6, 7, 16, 18, 22, 28, 35, 52, 55, 56, 92):
-                self.label = f'网络中断，重试 {attempt + 1}/4'
+                self.label = f'Reconnecting… Attempt {attempt + 1}/4'
                 if self.cancel.wait(2**attempt):
                     return
-                self.label = '正在下载 ' + name
+                self.label = 'Downloading ' + name
                 continue
-            raise RuntimeError(f'无法下载 {name}（curl {proc.returncode}）。请检查磁盘空间及 Hugging Face 网络连接。')
+            raise RuntimeError(f'Could not download {name} (curl {proc.returncode}). Check free space and your connection to Hugging Face.')
 
     def run(self):
         try:
@@ -66,17 +66,17 @@ class Download(threading.Thread):
                     return
                 dest = self.folder / name
                 offset = self.done
-                self.label = '正在校验 ' + name
+                self.label = 'Verifying ' + name
                 if not matches(dest, size, digest):
                     part = dest.with_name(name + '.part')
-                    self.label = '正在下载 ' + name
+                    self.label = 'Downloading ' + name
                     self.transfer(name, part, size, offset)
                     if self.cancel.is_set():
                         return
-                    self.label = '正在校验 ' + name
+                    self.label = 'Verifying ' + name
                     if not matches(part, size, digest):
                         part.unlink(missing_ok=True)
-                        raise ValueError(f'{name} 校验失败，请重试。')
+                        raise ValueError(f'{name} failed verification. Try again.')
                     part.replace(dest)
                 self.done = offset + size
         except Exception as exc:

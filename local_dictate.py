@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local Typeless-style dictation with Qwen3-ASR (MLX), fully offline.
+"""HandsFree Scribe dictation with Qwen3-ASR (MLX), fully offline.
 
 Hold the hotkey (default: Right Option) and speak; release to transcribe and
 paste into the focused app. A quick tap instead starts hands-free mode; tap
@@ -28,6 +28,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 sys.path.append(str(HERE/'support'))
 import preferences as prefs
+from transcript import format_transcript
 _MODEL_PATH_FILE = HERE / "model_path.txt"  # written by setup.sh
 DEFAULT_MODEL = (
     Path(_MODEL_PATH_FILE.read_text("utf-8").strip())
@@ -132,6 +133,7 @@ class Dictation:
         self.events = SimpleQueue()
         self.meter = Meter()
         self.delivery = Delivery(self.meter, 'cmd+v', .85)
+        self.meter.install_controls(self, VOCAB_FILE)
         self.load_settings()
         self.recording = self.toggle_mode = self.key_down = False
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='transcribe')
@@ -149,7 +151,9 @@ class Dictation:
             return
         cfg = prefs.read()
         cfg.update({k:v for k,v in self.overrides.items() if v is not None})
-        self.hotkey = getattr(self.keyboard.Key,cfg['key'])
+        self.hotkey = ('cmd+t' if cfg['key'] == 'cmd+t'
+                       else getattr(self.keyboard.Key, cfg['key']))
+        self.style = cfg['style']
         self.delivery.local = prefs.parse_keys(cfg['local'])
         self.delivery.key = prefs.parse_keys(cfg['uu'])
         self.delivery.delay = cfg['delay']
@@ -177,11 +181,11 @@ class Dictation:
                 dtype='float32', callback=self._on_audio, blocksize=512)
             self.stream.start()
         except Exception as exc:
-            log(f'麦克风不可用: {exc}')
+            log(f'Microphone unavailable: {exc}')
             if self.stream is not None:
                 self.stream.close()
                 self.stream = None
-            self.meter.show('warn','无法打开麦克风',4)
+            self.meter.show('warn','Check microphone access',4)
             return
         self.recording = True
         self.meter.show('record')
@@ -201,10 +205,10 @@ class Dictation:
         audio = np.concatenate(self.chunks) if self.chunks else np.zeros(0,np.float32)
         self.chunks = []
         if len(audio)/SR < MIN_AUDIO_SECONDS or np.max(np.abs(audio)) < 1e-4:
-            self.meter.show('warn','未检测到有效声音',2.5)
+            self.meter.show('warn','No speech detected',2.5)
             return
         self.waiting += 1
-        self.meter.show('busy','正在转写')
+        self.meter.show('busy','Transcribing…')
         self.worker.submit(self._finish, audio, self.target)
 
     def _finish(self, audio, target):
@@ -214,8 +218,40 @@ class Dictation:
             log(f'{len(audio)/SR:.1f}s audio -> {time.monotonic()-t:.2f}s')
             self.events.put(('result',(target,text)))
         except Exception as exc:
-            log(f'转写失败: {exc}')
+            log(f'Transcription failed: {exc}')
             self.events.put(('error',(target,None)))
+
+    def intercept_combo(self, event_type, event):
+        # Match physical T on both input sources. Suppress only this key pair,
+        # including repeats, so the receiving app won't also open a new tab.
+        import Quartz as Q
+        if event_type not in (Q.kCGEventKeyDown, Q.kCGEventKeyUp, Q.kCGEventFlagsChanged):
+            return event
+        flags = Q.CGEventGetFlags(event)
+        cmd = Q.kCGEventFlagMaskCommand
+        if event_type == Q.kCGEventFlagsChanged:
+            if self.combo_active and not flags & cmd:
+                self.combo_active = False
+                self.events.put(('up', time.monotonic()))
+            return event
+        if Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventKeycode) != prefs.LETTERS['t']:
+            return event
+        if event_type == Q.kCGEventKeyUp:
+            if not self.combo_held:
+                return event
+            self.combo_held = False
+            if self.combo_active:
+                self.combo_active = False
+                self.events.put(('up', time.monotonic()))
+            return None
+        if Q.CGEventGetIntegerValueField(event, Q.kCGKeyboardEventAutorepeat):
+            return None if self.combo_held else event
+        mods = cmd | Q.kCGEventFlagMaskControl | Q.kCGEventFlagMaskAlternate | Q.kCGEventFlagMaskShift
+        if getattr(self, 'paused', False) or flags & mods != cmd:
+            return event
+        self.combo_held = self.combo_active = True
+        self.events.put(('down', time.monotonic()))
+        return None
 
     def on_press(self, key):
         if key == self.hotkey and not getattr(self, 'paused', False):
@@ -255,14 +291,16 @@ class Dictation:
         if self.results:
             event, target, text = self.results.popleft()
             if not text:
-                self.meter.show('warn','转写失败' if event=='error' else '未识别到文字',2)
-            elif self.do_paste:
-                self.delivery.begin(text,target)
+                self.meter.show('warn','Transcription failed' if event=='error' else 'No words detected',2)
             else:
-                print(text,flush=True)
-                self.meter.hide()
+                formatted = format_transcript(text, self.style)
+                if self.do_paste:
+                    self.delivery.begin(formatted, target, original=text)
+                else:
+                    print(formatted,flush=True)
+                    self.meter.hide()
         elif self.waiting and self.meter.view.mode != 'busy':
-            self.meter.show('busy','正在转写')
+            self.meter.show('busy','Transcribing…')
 
     def step(self):
         while not self.events.empty():
@@ -284,27 +322,38 @@ class Dictation:
 
     def run(self, lock):
         import objc
-        log(f'按住 {self.hotkey.name} 说话，轻点切换免提。Ctrl+C 退出。')
-        with self.keyboard.Listener(on_press=self.on_press,on_release=self.on_release) as listener:
-            try:
-                lock.seek(0)
-                lock.truncate()
-                lock.write(f'{os.getpid()} ready\n')
-                lock.flush()
-                while listener.is_alive():
-                    with objc.autorelease_pool():
-                        try:
-                            self.step()
-                        except Exception as exc:
-                            log(f'听写错误: {exc}')
-                            self.meter.show('warn','听写出错，请重试',3)
-                            time.sleep(.1)
+        try:
+            while True:
+                combo = self.hotkey == 'cmd+t'
+                name = 'Command + T' if combo else self.hotkey.name
+                log(f'HandsFree Scribe · Hold {name} to dictate. Tap for hands-free mode. Ctrl+C to quit.')
+                self.combo_active = self.combo_held = False
+                options = (dict(darwin_intercept=self.intercept_combo) if combo
+                           else dict(on_press=self.on_press, on_release=self.on_release))
+                with self.keyboard.Listener(**options) as listener:
+                    if not listener.is_alive() or getattr(listener, '_loop', None) is None:
+                        raise RuntimeError('Check Accessibility and Input Monitoring permissions.')
+                    lock.seek(0)
+                    lock.truncate()
+                    lock.write(f'{os.getpid()} ready\n')
+                    lock.flush()
+                    while listener.is_alive() and combo == (self.hotkey == 'cmd+t'):
+                        with objc.autorelease_pool():
+                            try:
+                                self.step()
+                            except Exception as exc:
+                                log(f'Dictation error: {exc}')
+                                self.meter.show('warn','Please try again',3)
+                                time.sleep(.1)
+                    if combo == (self.hotkey == 'cmd+t'):
+                        listener.join()
+                        return
                 listener.join()
-            finally:
-                if self.stream is not None:
-                    self.stream.close()
-                self.worker.shutdown(wait=False, cancel_futures=True)
-                self.meter.hide()
+        finally:
+            if self.stream is not None:
+                self.stream.close()
+            self.worker.shutdown(wait=False, cancel_futures=True)
+            self.meter.hide()
 
 
 def main():
@@ -327,13 +376,13 @@ def main():
         try:
             fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            print('LocalDictate 已在运行。')
+            print('HandsFree Scribe is already running.')
             return
 
     selection = a.model or prefs.read()['model']
     path = {'default':DEFAULT_MODEL, 'mixed':prefs.MIXED}.get(selection,Path(selection))
     if not (path/'config.json').is_file() or not any(path.glob('*.safetensors')):
-        p.error('没有找到模型，请检查安装路径或运行 bash setup.sh --mixed')
+        p.error('Check the model folder or run bash setup.sh --mixed.')
     asr = ASR(path, a.language)
     if a.file:
         from mlx_qwen3_asr import load_audio
@@ -342,7 +391,7 @@ def main():
         t = time.time()
         text = asr.transcribe(audio)
         log(f"{len(audio) / SR:.1f}s audio -> {time.time() - t:.2f}s")
-        print(text)
+        print(format_transcript(text, prefs.read()["style"]))
         return
     try:
         Dictation(asr, a.key, do_paste=not a.no_paste, remote_key=a.uu_key, delay=a.uu_delay, local_key=a.local_key).run(lock)

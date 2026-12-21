@@ -1,3 +1,3 @@
 #!/bin/bash
-# 双击运行（会在「终端」里打开）。
+# Double-click to start HandsFree Scribe in Terminal.
 exec bash "$(dirname "$0")/start.sh"

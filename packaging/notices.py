@@ -7,7 +7,7 @@ dest = Path('.build/NOTICE.txt')
 with dest.open('w') as out:
     def include(path):
         out.write(path.read_text(encoding='utf-8', errors='replace') + '\n')
-    out.write('LocalDictate • Third-party notices\n\nPython\n')
+    out.write('HandsFree Scribe • Third-party notices\n\nPython\n')
     include(Path(sysconfig.get_path('stdlib')) / 'LICENSE.txt')
     for d in sorted(distributions(), key=lambda x: x.name.lower()):
         out.write(f'\n{d.name} {d.version}\n')

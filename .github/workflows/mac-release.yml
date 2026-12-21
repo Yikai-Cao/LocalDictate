@@ -24,26 +24,24 @@ jobs:
       - name: Run offline tests and build
         run: |
           ln -s "$PWD/.build/portable/lib/python3.13/site-packages" support
-          .build/portable/bin/python -m unittest test_local test_download
+          .build/portable/bin/python -m unittest test_local test_download test_transcript
           unlink support
           bash packaging/build.sh
           bash packaging/dmg.sh
       - name: Verify the read-only image
         run: |
           mount="$(mktemp -d)"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/*.dmg
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" dist/HandsFree-Scribe-1.1.0-arm64.dmg
           trap 'hdiutil detach "$mount"' EXIT
-          codesign --verify --deep --strict "$mount/LocalDictate.app"
-          test -x "$mount/LocalDictate.app/Contents/MacOS/LocalDictate"
+          codesign --verify --deep --strict "$mount/HandsFree Scribe.app"
+          test -x "$mount/HandsFree Scribe.app/Contents/MacOS/HandsFree Scribe"
           test -L "$mount/Applications"
           cd dist
-          shasum -a 256 -c *.dmg.sha256
+          shasum -a 256 -c HandsFree-Scribe-1.1.0-arm64.dmg.sha256
       - name: Upload to existing draft only
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh release view v1.0.0 --json isDraft -q .isDraft)" = true
+          test "$(gh release view v1.1.0 --json isDraft -q .isDraft)" = true
           cd dist
-          mv LocalDictate-1.0.0-arm64.dmg LocalDictate-1.0.0-macOS-arm64.dmg
-          shasum -a 256 LocalDictate-1.0.0-macOS-arm64.dmg | tee LocalDictate-1.0.0-macOS-arm64.dmg.sha256
-          gh release upload v1.0.0 LocalDictate-1.0.0-macOS-arm64.dmg{,.sha256} --clobber
+          gh release upload v1.1.0 HandsFree-Scribe-1.1.0-arm64.dmg{,.sha256} --clobber

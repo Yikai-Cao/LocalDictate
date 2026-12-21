@@ -55,6 +55,18 @@ class TestLocal(unittest.TestCase):
         self.send.assert_not_called()
         self.assertEqual(self.board.value,'最新一段')
 
+    def test_copy_original_cancels_pending_and_preserves_formatted(self):
+        self.job.begin('Clean', self.local, original='Um, clean')
+        self.job.copy_original()
+        self.assertEqual(self.board.value, 'Um, clean')
+        self.tick()
+        self.send.assert_not_called()
+        self.job.recopy()
+        self.assertEqual(self.board.value, 'Clean')
+        self.job.forget()
+        self.assertIsNone(self.job.original)
+        self.assertIsNone(self.job.latest)
+
     def test_no_window(self):
         self.job.begin('new',None)
         self.tick()
@@ -101,7 +113,7 @@ class TestLocal(unittest.TestCase):
         self.job.paste_now()
         self.send.assert_not_called()
         self.assertEqual(self.board.value,'second')
-        self.assertEqual(self.job.meter.show.call_args.args[1],'已恢复，请再点')
+        self.assertEqual(self.job.meter.show.call_args.args[1],'Ready to send')
         self.send.assert_not_called()
         self.job.paste_now()
         self.send.assert_called_once_with('ctrl+v')
@@ -138,7 +150,7 @@ class TestLocal(unittest.TestCase):
         self.focus.return_value = self.uu
         self.job.begin('one',self.uu)
         serial = self.board.serial
-        for expected in ['发送','重新发送']:
+        for expected in ['Send','Resend']:
             args = self.job.meter.show.call_args.args
             self.assertEqual(args[4],expected)
             args[3]()
@@ -147,7 +159,7 @@ class TestLocal(unittest.TestCase):
         self.tick()
         self.assertEqual(self.send.call_count,2)
         self.job.begin('two',self.uu)
-        self.assertEqual(self.job.meter.show.call_args.args[4],'发送')
+        self.assertEqual(self.job.meter.show.call_args.args[4],'Send')
 
     def test_retry_after_window_switch(self):
         self.focus.return_value = self.uu
@@ -185,7 +197,7 @@ class TestLocal(unittest.TestCase):
         self.tick(1.72)
         self.tick(20)
         self.assertEqual(self.send.call_count,2)
-        self.assertEqual(self.job.meter.show.call_args.args[4],'重新发送')
+        self.assertEqual(self.job.meter.show.call_args.args[4],'Resend')
 
     def test_retry_aborts_on_new_clipboard(self):
         self.focus.return_value = self.uu

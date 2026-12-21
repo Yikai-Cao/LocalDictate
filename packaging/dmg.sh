@@ -1,16 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-file=LocalDictate-1.0.0-arm64.dmg
-stage="$(mktemp -d /private/tmp/LocalDictate-stage.XXXXXXXX)"
-trap 'rm -rf "$stage"' EXIT
+file=HandsFree-Scribe-1.1.0-arm64.dmg
+work="$(mktemp -d /private/tmp/HandsFreeScribe-stage.XXXXXXXX)"
+stage="$work/contents"
+mkdir "$stage"
+trap 'rm -rf "$work"' EXIT
 # Finder/iCloud may attach FinderInfo to bundles inside Documents.
-ditto --norsrc --noextattr dist/LocalDictate.app "$stage/LocalDictate.app"
-codesign --verify --deep --strict "$stage/LocalDictate.app"
+ditto --norsrc --noextattr "dist/HandsFree Scribe.app" "$stage/HandsFree Scribe.app"
+codesign --verify --deep --strict "$stage/HandsFree Scribe.app"
 ln -s /Applications "$stage/Applications"
-cp packaging/安装说明.txt "$stage/"
-hdiutil create -quiet -ov -volname LocalDictate -srcfolder "$stage" -format UDZO "dist/$file"
+cp packaging/Readme.txt "$stage/"
+hdiutil create -quiet -ov -volname "HandsFree Scribe" -srcfolder "$stage" -format UDZO "$work/$file"
+hdiutil verify "$work/$file" >/dev/null
+cp "$work/$file" "dist/$file"
+cmp "$work/$file" "dist/$file"
 cd dist
-hdiutil verify "$file" >/dev/null
 shasum -a 256 "$file" | tee "$file.sha256"
 ls -lh "$file"

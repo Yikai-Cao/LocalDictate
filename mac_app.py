@@ -28,7 +28,7 @@ def alert(title, body, *buttons):
     box = A.NSAlert.alloc().init()
     box.setMessageText_(title)
     box.setInformativeText_(body)
-    for button in buttons or ('好',):
+    for button in buttons or ('OK',):
         box.addButtonWithTitle_(button)
     app.activateIgnoringOtherApps_(True)
     return box.runModal() - A.NSAlertFirstButtonReturn
@@ -53,16 +53,16 @@ class CancelDownload(A.NSObject):
 def download():
     panel = A.NSPanel.alloc().initWithContentRect_styleMask_backing_defer_(
         ((0, 0), (460, 142)), A.NSWindowStyleMaskTitled, A.NSBackingStoreBuffered, False)
-    panel.setTitle_('LocalDictate · 中英混说版')
+    panel.setTitle_('HandsFree Scribe · Chinese + English')
     panel.setHidesOnDeactivate_(False)
-    label = A.NSTextField.labelWithString_('准备下载')
+    label = A.NSTextField.labelWithString_('Preparing download…')
     label.setFrame_(((24, 96), (414, 22)))
     bar = A.NSProgressIndicator.alloc().initWithFrame_(((24, 64), (412, 18)))
     bar.setIndeterminate_(False)
     bar.setMaxValue_(TOTAL)
     target = CancelDownload.alloc().init()
     worker = target.worker = Download(MODEL)
-    button = A.NSButton.buttonWithTitle_target_action_('暂停并退出', target, 'cancel:')
+    button = A.NSButton.buttonWithTitle_target_action_('Pause and Quit', target, 'cancel:')
     button.setFrame_(((303, 15), (138, 34)))
     for view in (bar, label, button):
         panel.contentView().addSubview_(view)
@@ -84,15 +84,15 @@ def open_folder():
     panel.setCanChooseDirectories_(True)
     panel.setCanChooseFiles_(False)
     panel.setAllowsMultipleSelection_(False)
-    panel.setMessage_('选择含 config.json 和完整权重的 Qwen3-ASR 模型文件夹')
+    panel.setMessage_('Choose the Qwen3-ASR folder with config.json and model weights.')
     if panel.runModal() == A.NSModalResponseOK:
         return Path(str(panel.URL().path()))
 
 
 def choose():
     while True:
-        choice = alert('选择听写模型', '推荐 Maxkuo Qwen3-ASR 中英混说版（简体输出）。首次从 Hugging Face 下载约 2.17 GB，可续传。已有 Qwen3-ASR 可直接选择文件夹。音频在本机识别。',
-                       '下载或继续', '选择已有模型…', '退出')
+        choice = alert('Choose a speech model', 'Download Maxkuo Qwen3-ASR for Chinese and English (2.17 GB from Hugging Face), or choose an existing Qwen3-ASR folder. Chinese output uses simplified characters. Dictation stays on your Mac.',
+                       'Download or Resume', 'Choose Folder…', 'Quit')
         if choice == 0:
             return download()
         if choice == 2:
@@ -105,7 +105,7 @@ def choose():
 def load(path):
     config = json.loads((path / 'config.json').read_text())
     if config.get('model_type') != 'qwen3_asr' or not any(path.glob('*.safetensors')):
-        raise ValueError('请选择完整的 Qwen3-ASR 模型。')
+        raise ValueError('Choose a complete Qwen3-ASR model folder.')
     from model_download import FILES
     weights = path / 'weights.safetensors'
     mixed = weights.is_file() and weights.stat().st_size == FILES[weights.name][0]
@@ -117,7 +117,7 @@ def get_asr():
     path = Path(CHOICE.read_text().strip()) if CHOICE.exists() else None
     old = LEGACY / 'models' / NAME
     if not path and (old / 'weights.safetensors').exists():
-        if alert('发现已安装的中英混说版', str(old), '直接使用', '其他模型…') == 0:
+        if alert('Use your existing bilingual model?', str(old), 'Use Model', 'Other Model…') == 0:
             path = old
     while True:
         try:
@@ -128,7 +128,7 @@ def get_asr():
             CHOICE.write_text(str(path))
             return asr
         except Exception as exc:
-            if alert('未能准备模型', str(exc)[:350], '重新选择', '退出'):
+            if alert('Could not load the model', str(exc)[:350], 'Choose Again', 'Quit'):
                 return None
             path = None
 
@@ -142,9 +142,9 @@ def permissions():
         while not done.is_set():
             pump()
     checks = [
-        ('麦克风', 'Microphone', lambda: device.authorizationStatusForMediaType_(media) == 3),
-        ('输入监控', 'ListenEvent', Quartz.CGPreflightListenEventAccess),
-        ('辅助功能', 'Accessibility', AX.AXIsProcessTrusted),
+        ('Microphone', 'Microphone', lambda: device.authorizationStatusForMediaType_(media) == 3),
+        ('Input Monitoring', 'ListenEvent', Quartz.CGPreflightListenEventAccess),
+        ('Accessibility', 'Accessibility', AX.AXIsProcessTrusted),
     ]
     for label, pane, check in checks:
         if check():
@@ -154,53 +154,32 @@ def permissions():
         if pane == 'Accessibility':
             AX.AXIsProcessTrustedWithOptions({AX.kAXTrustedCheckOptionPrompt: True})
         while not check():
-            action = alert('请启用' + label, '在系统设置的「隐私与安全性」中允许 LocalDictate 使用' + label +
-                           '。如果系统要求重新打开，请退出后再启动应用。', '打开系统设置', '重新检查', '退出')
+            action = alert('Enable ' + label, f'In System Settings → Privacy & Security → {label}, allow HandsFree Scribe. Restart the app if prompted.', 'Open System Settings', 'Check Again', 'Quit')
             if action == 2:
                 return False
             if action == 0:
                 url = 'x-apple.systempreferences:com.apple.preference.security?Privacy_' + pane
                 A.NSWorkspace.sharedWorkspace().openURL_(A.NSURL.URLWithString_(url))
-                if alert('等待授权', '开启「' + label + '」后点重新检查。', '重新检查', '退出'):
+                if alert('Waiting for permission', f'Enable {label}, then click Check Again.', 'Check Again', 'Quit'):
                     return False
     return True
 
 
 class MenuActions(A.NSObject):
-    def settings_(self, sender):
-        d = self.dictation
-        if d.key_down or d.recording or d.waiting or d.delivery.pending:
-            d.meter.show('warn', '请在听写结束后设置', 2)
-            return
-        d.paused = True
-        try:
-            prefs.dialog(desktop=True)
-            d.load_settings()
-        finally:
-            d.paused = False
-
-    def vocabulary_(self, sender):
-        A.NSWorkspace.sharedWorkspace().openFile_withApplication_(str(ld.VOCAB_FILE), 'TextEdit')
-
     def model_(self, sender):
         if not CHOICE.exists():
-            alert('下次启动时会重新选择模型', '已经保存你的选择。')
+            alert('Choose a model at next launch', 'Your preference has been saved.')
             return
-        if alert('下次启动时重新选择模型？', CHOICE.read_text() + '\n已下载的模型会保留。', '下次重新选择', '取消') == 0:
+        if alert('Choose a different model at next launch?', CHOICE.read_text() + '\nDownloaded models will stay on this Mac.', 'Choose at Next Launch', 'Cancel') == 0:
             CHOICE.unlink(missing_ok=True)
 
-    def quit_(self, sender):
-        app.terminate_(None)
 
 
 def setup_menu(d):
     m = d.meter
-    handler = m.actions = MenuActions.alloc().init()
-    handler.dictation = d
-    m.menu.addItem_(A.NSMenuItem.separatorItem())
-    for title, action in [('快捷键与粘贴设置…', 'settings:'), ('编辑词表…', 'vocabulary:'),
-                          ('切换模型…', 'model:'), ('退出听写', 'quit:')]:
-        m.menu.addItemWithTitle_action_keyEquivalent_(title, action, '').setTarget_(handler)
+    m.actions = MenuActions.alloc().init()
+    m.menu.insertItemWithTitle_action_keyEquivalent_atIndex_(
+        'Change Model…', 'model:', '', m.menu.numberOfItems() - 2).setTarget_(m.actions)
 
 
 def smoke(path, wav):
@@ -216,8 +195,9 @@ def smoke(path, wav):
     assert callable(Quartz.CGRequestListenEventAccess) and callable(AX.AXIsProcessTrusted)
     assert AV.AVCaptureDevice and AV.AVMediaTypeAudio
     result = asr.transcribe(samples)
-    assert result and d.meter.menu.itemAtIndex_(3).isEnabled()
-    print('OK', result, flush=True)
+    assert result and d.meter.menu.itemWithTitle_('Settings…').isEnabled()
+    assert d.meter.menu.itemWithTitle_('Change Model…').isEnabled()
+    print('OK', ld.format_transcript(result), flush=True)
 
 
 def main():
@@ -236,10 +216,10 @@ def main():
             with (LEGACY / '.running').open() as other:
                 fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        alert('LocalDictate 已在运行', '请先退出已启动的听写程序。')
+        alert('HandsFree Scribe is already running', 'Quit the other dictation session first.')
         return
     if not ld.VOCAB_FILE.exists():
-        ld.VOCAB_FILE.write_text('# 每行一个词条，保存后下次听写生效。\n')
+        ld.VOCAB_FILE.write_text('# One term per line. Save to use on the next recording.\n')
     first = not CHOICE.exists()
     asr = get_asr()
     if not asr or not permissions():
@@ -248,7 +228,7 @@ def main():
     setup_menu(d)
     if first:
         key = prefs.KEYS[prefs.read()['key']]
-        d.meter.show('done', f'按住{key}说话，松开粘贴', 5)
+        d.meter.show('done', f'Hold {key} to dictate', 5)
     d.run(lock)
 
 
@@ -258,5 +238,5 @@ if __name__ == '__main__':
     except Exception as exc:
         if '--self-test' in sys.argv:
             raise
-        alert('LocalDictate 启动失败', str(exc)[:360])
+        alert('Could not start HandsFree Scribe', str(exc)[:360])
         sys.exit(1)

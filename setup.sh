@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$PWD"
 export PATH="$HOME/.local/bin:$PATH"
-[[ "$(uname -m)" == arm64 ]] || { echo "仅支持 Apple Silicon 原生终端"; exit 1; }
-command -v uv >/dev/null || { echo "请先安装 uv，例如 brew install uv"; exit 1; }
+[[ "$(uname -m)" == arm64 ]] || { echo "Run in a native Apple silicon terminal."; exit 1; }
+command -v uv >/dev/null || { echo "Install uv first with brew install uv."; exit 1; }
 size=""
 model=""
 mixed=0
@@ -12,9 +12,9 @@ case "${1:-}" in
   --small) size=0.6B ;;
   --large) size=1.7B ;;
   --mixed) mixed=1 ;;
-  --model-dir) model="$(cd "${2:?缺少模型路径}" && pwd)" ;;
+  --model-dir) model="$(cd "${2:?Missing model path}" && pwd)" ;;
   "") if [[ -s model_path.txt ]]; then model="$(cat model_path.txt)"; fi ;;
-  *) echo "用法：bash setup.sh [--small | --large | --mixed | --model-dir 目录]"; exit 1 ;;
+  *) echo "Usage: bash setup.sh [--small | --large | --mixed | --model-dir PATH]"; exit 1 ;;
 esac
 if [[ ! -x .venv/bin/python ]]; then uv venv --python 3.13 .venv; fi
 PY="$ROOT/.venv/bin/python"
@@ -41,13 +41,13 @@ if [[ -z "$model" ]]; then
   .venv/bin/hf download "$repo" --revision "$rev" --local-dir "$model"
 fi
 if [[ ! -f "$model/config.json" ]] || ! compgen -G "$model/*.safetensors" >/dev/null; then
-  echo "模型不完整，请检查目录或重试"; exit 1
+  echo "Model incomplete. Check the folder or try again."; exit 1
 fi
-[[ -f vocab.txt ]] || printf '# 每行一个词条，保存后下次听写生效。\n' > vocab.txt
+[[ -f vocab.txt ]] || printf '# One term per line. Save to use on the next recording.\n' > vocab.txt
 export HF_HUB_OFFLINE=1
 "$PY" -I -c 'import sys;sys.path.insert(0,".");import local_dictate as d;d.ASR(sys.argv[1],None)' "$model"
 if [[ "$mixed" == 0 || ! -s model_path.txt ]]; then
   printf '%s\n' "$model" > model_path.txt
 fi
-chmod +x 启动.command 设置.command start.sh
-echo "已安装。双击「设置.command」选择模型和按键，双击「启动.command」开始听写。"
+chmod +x "HandsFree Scribe.command" Settings.command start.sh
+echo "Installed. Open Settings.command to configure dictation or HandsFree Scribe.command to start."
