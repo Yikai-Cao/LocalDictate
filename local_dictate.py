@@ -40,6 +40,7 @@ SR = 16000
 TAP_SECONDS = 0.35        # shorter press = hands-free toggle
 MIN_AUDIO_SECONDS = 0.3   # ignore accidental blips
 MAX_SECONDS = 300
+MODEL_IDLE_SECONDS = 10 * 60
 
 
 def log(msg):
@@ -84,11 +85,8 @@ def balance_speech(audio):
 
 class ASR:
     def __init__(self, model_path, language):
-        import mlx.core as mx
-        from mlx_qwen3_asr import Session
-
-        t = time.time()
-        self.session = Session(str(model_path), dtype=mx.bfloat16)
+        self.model_path = str(model_path)
+        self.session = None
         self.language = language
         self.converter = None
         if Path(model_path).resolve() == prefs.MIXED.resolve():
@@ -96,10 +94,38 @@ class ASR:
             self.converter = OpenCC("tw2sp")
         self.lock = threading.Lock()
         self.transcribe(np.zeros(SR, dtype=np.float32))  # warm up Metal kernels
-        log(f"model ready in {time.time() - t:.1f}s")
+
+    def _ensure_loaded(self):
+        if self.session is None:
+            t = time.monotonic()
+            import mlx.core as mx
+            from mlx_qwen3_asr import Session
+            self.session = Session(self.model_path, dtype=mx.bfloat16)
+            log(f"model loaded in {time.monotonic() - t:.1f}s")
+
+    def preload(self):
+        with self.lock:
+            try:
+                self._ensure_loaded()
+            except Exception as exc:
+                # A short-lived load failure must not discard the recording.
+                log(f'Model preload failed, will retry at transcription: {exc}')
+
+    def unload(self):
+        import gc
+        import mlx.core as mx
+        with self.lock:
+            if self.session is None:
+                return
+            mx.synchronize()
+            self.session = None
+            gc.collect()
+            mx.clear_cache()
+            log('Idle model released')
 
     def transcribe(self, audio):
         with self.lock:
+            self._ensure_loaded()
             r = self.session.transcribe(
                 (balance_speech(audio), SR), language=self.language, context=load_vocab()
             )
@@ -137,6 +163,7 @@ class Dictation:
         self.load_settings()
         self.recording = self.toggle_mode = self.key_down = False
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='transcribe')
+        self.unload_at = time.monotonic() + MODEL_IDLE_SECONDS
         self.waiting = 0
         self.results = deque()
         self.started = self.press_time = self.last_sample = 0.
@@ -188,6 +215,10 @@ class Dictation:
             self.meter.show('warn','Check microphone access',4)
             return
         self.recording = True
+        self.unload_at = None
+        # Start capturing first. The same FIFO worker runs preload, inference
+        # and release, so even a short recording waits behind its own load.
+        self.worker.submit(self.asr.preload)
         self.meter.show('record')
         sound('Tink')
         log('● recording')
@@ -205,6 +236,7 @@ class Dictation:
         audio = np.concatenate(self.chunks) if self.chunks else np.zeros(0,np.float32)
         self.chunks = []
         if len(audio)/SR < MIN_AUDIO_SECONDS or np.max(np.abs(audio)) < 1e-4:
+            self.unload_at = time.monotonic() + MODEL_IDLE_SECONDS
             self.meter.show('warn','No speech detected',2.5)
             return
         self.waiting += 1
@@ -279,7 +311,22 @@ class Dictation:
                     self.stop()
         elif event in ('result','error'):
             self.waiting -= 1
+            if not self.waiting and not self.recording:
+                self.unload_at = time.monotonic() + MODEL_IDLE_SECONDS
             self.results.append((event,*data))
+
+    def release_if_idle(self):
+        if (self.recording or self.waiting or self.unload_at is None
+                or time.monotonic() < self.unload_at):
+            return
+        self.unload_at = None
+        self.worker.submit(self._release_model)
+
+    def _release_model(self):
+        try:
+            self.asr.unload()
+        except Exception as exc:
+            log(f'Model release failed: {exc}')
 
     def deliver(self):
         # Keep the active recording visible. Never press V with Option down.
@@ -307,6 +354,7 @@ class Dictation:
             self.handle(*self.events.get())
         if self.recording and time.monotonic()-self.started >= MAX_SECONDS:
             self.stop()
+        self.release_if_idle()
         self.deliver()
         if self.recording:
             while self.next_chunk < len(self.chunks):

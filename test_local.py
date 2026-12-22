@@ -278,6 +278,111 @@ class TestLocal(unittest.TestCase):
             self.assertEqual(p.read()['delay'],1.5)
 
 
+class TestModelIdle(unittest.TestCase):
+    """Exercise the real serial worker without a microphone, MLX or a hotkey."""
+    def setUp(self):
+        import local_dictate as ld
+        from collections import deque
+        from concurrent.futures import ThreadPoolExecutor
+        from queue import SimpleQueue
+        self.ld = ld
+        self.enterContext(patch.object(ld, 'sound'))
+        self.enterContext(patch.object(ld, 'log'))
+        self.clock = self.enterContext(patch.object(ld.time, 'monotonic', return_value=0))
+        d = self.d = ld.Dictation.__new__(ld.Dictation)
+        d.asr, d.sd, d.voice, d.meter = Mock(), Mock(), Mock(), Mock()
+        d.worker = self.enterContext(ThreadPoolExecutor(max_workers=1))
+        d.do_paste = d.recording = d.key_down = d.toggle_mode = False
+        d.waiting = 0
+        d.unload_at = ld.MODEL_IDLE_SECONDS
+        d.events, d.results = SimpleQueue(), deque()
+        self.audio = ld.np.full((ld.SR, 1), .1, dtype='f')
+
+    def flush(self):
+        self.d.worker.submit(lambda: None).result(timeout=3)
+
+    def tick(self, seconds):
+        self.clock.return_value = seconds
+        self.d.release_if_idle()
+        self.flush()
+
+    def test_timeout_once_and_silent_recording(self):
+        d = self.d
+        self.tick(599.99)
+        d.asr.unload.assert_not_called()
+        self.tick(600)
+        self.tick(620)
+        d.asr.unload.assert_called_once()
+        d.start()
+        self.tick(720)
+        d.stop()  # no samples
+        self.tick(1319.99)
+        d.asr.unload.assert_called_once()
+        self.tick(1320)
+        self.assertEqual(d.asr.unload.call_count, 2)
+
+    def test_short_recording_queued_while_loading(self):
+        from threading import Event
+        d = self.d
+        self.tick(600)
+        started, resume = Event(), Event()
+        def load():
+            d.sd.InputStream.return_value.start.assert_called_once()
+            started.set()
+            resume.wait(3)
+        d.asr.preload.side_effect = load
+        d.asr.transcribe.return_value = 'hello'
+        d.handle('down', 600)
+        try:
+            self.assertTrue(started.wait(2))
+            d._on_audio(self.audio, len(self.audio), None, None)
+            d.handle('up', 601)
+            self.assertFalse(d.recording)
+            self.assertEqual(d.waiting, 1)
+            d.asr.transcribe.assert_not_called()
+        finally:
+            resume.set()
+        self.flush()
+        d.handle(*d.events.get_nowait())
+        self.ld.np.testing.assert_array_equal(d.asr.transcribe.call_args.args[0], self.audio[:, 0])
+        self.assertEqual(d.results.popleft(), ('result', None, 'hello'))
+
+    def test_new_recording_and_pending_results_protect_session(self):
+        d = self.d
+        self.tick(590)
+        d.start()
+        self.tick(601)
+        d._on_audio(self.audio, len(self.audio), None, None)
+        d.stop()
+        d.start()
+        self.flush()
+        d.handle(*d.events.get_nowait())
+        self.assertIsNone(d.unload_at)
+        d.asr.transcribe.side_effect = RuntimeError('offline')
+        d._on_audio(self.audio, len(self.audio), None, None)
+        d.stop()
+        self.tick(1300)
+        d.asr.unload.assert_not_called()
+        d.handle(*d.events.get_nowait())
+        self.assertEqual(d.results[-1][0], 'error')
+        self.tick(1899)
+        d.asr.unload.assert_not_called()
+        self.tick(1900)
+        d.asr.unload.assert_called_once()
+
+    def test_preload_failure_retries_with_same_audio(self):
+        import threading
+        engine = self.ld.ASR.__new__(self.ld.ASR)
+        engine.lock = threading.Lock()
+        engine.language = engine.converter = None
+        engine.session = Mock()
+        engine.session.transcribe.return_value.text = 'recovered'
+        engine._ensure_loaded = Mock(side_effect=[RuntimeError('temporary'), None])
+        engine.preload()
+        self.assertEqual(engine.transcribe(self.audio[:, 0]), 'recovered')
+        self.assertEqual(engine._ensure_loaded.call_count, 2)
+
+
 class TestMeter(unittest.TestCase):
     def setUp(self):
         import local_dictate

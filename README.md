@@ -10,6 +10,8 @@ On-device dictation for Apple silicon Macs. Hold the shortcut to speak, then rel
 
 Open **HandsFree Scribe** in Applications or double-click **HandsFree Scribe.command** for a source installation. Run one copy at a time. Allow Microphone, Input Monitoring and Accessibility for the app or Terminal. Click **Scribe → Settings** to change the shortcut, transcript style and paste behavior. Right Option is the default. Command + T overrides New Tab while the app is running.
 
+The current source version releases the speech model after 10 minutes without recording or transcribing. Start speaking as soon as recording begins. The model reloads in the background. If you finish speaking before it loads, Scribe keeps the audio in memory until it can transcribe it.
+
 The packaged app runs on macOS 15 or later. Choose an existing Qwen3-ASR model folder or download the 2.17 GB [Chinese and English model](https://huggingface.co/Maxkuo/Qwen3-ASR-1.7B-zh-TW-mlx-q8) from Hugging Face. Downloads resume after interruptions and are verified against SHA-256 checksums. The app uses simplified Chinese for this model. Settings and vocabulary remain in the existing LocalDictate data folder to preserve upgrades.
 
 ## Transcript styles
